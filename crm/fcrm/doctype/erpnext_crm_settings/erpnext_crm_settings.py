@@ -474,25 +474,30 @@ def get_quotation_url(crm_deal: str, organization: str | None = None):
 	if not erpnext_crm_settings.is_erpnext_in_different_site:
 		customer = get_local_customer(crm_deal)
 		base_url = f"{get_url_to_list('Quotation')}/new"
+		# GATE-QUOTATION-URL-ORDER : ordre = dependances avant dependants.
+		# `party_name` declenche get_party_details(), qui vide le champ
+		# (undo_and_throw) si `company` n'est pas encore pose. Il doit donc
+		# etre applique EN DERNIER.
 		params = {
-			"quotation_to": "Customer" if customer else "CRM Deal",
-			"crm_deal": crm_deal,
-			"party_name": customer or crm_deal,
 			"company": erpnext_crm_settings.erpnext_company,
+			"quotation_to": "Customer" if customer else "CRM Deal",
 			"contact_person": contact,
 			"customer_address": address_name,
+			"crm_deal": crm_deal,
+			"party_name": customer or crm_deal,
 		}
 	else:
 		site_url = erpnext_crm_settings.get("erpnext_site_url")
 		base_url = f"{site_url}/app/quotation/new"
 		prospect = create_prospect_in_remote_site(crm_deal, erpnext_crm_settings)
+		# GATE-QUOTATION-URL-ORDER : idem, `party_name` en dernier.
 		params = {
-			"quotation_to": "Prospect",
-			"crm_deal": crm_deal,
-			"party_name": prospect,
 			"company": erpnext_crm_settings.erpnext_company,
+			"quotation_to": "Prospect",
 			"contact_person": contact,
 			"customer_address": address_name,
+			"crm_deal": crm_deal,
+			"party_name": prospect,
 		}
 
 	# GATE-QUOTATION-URL-ENCODE: encodage desormais fait en amont (urlencode).
