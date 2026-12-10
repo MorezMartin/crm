@@ -27,8 +27,11 @@ def permission_query_conditions(user: str | None, doctype: str):
 
 	in_tree = hierarchy_enabled() and _in_hierarchy(user)
 
-	# Sales Manager outside the tree retains the default ie sees everything
-	if "Sales Manager" in roles and not in_tree:
+	# Sales Manager / Sales Master Manager outside the tree retains the default
+	# ie sees everything. GATE-CRM-ORG-HIERARCHY-FIX : Sales Master Manager est
+	# hierarchiquement AU-DESSUS de Sales Manager ; l'oublier le faisait tomber
+	# dans la branche restrictive ci-dessous (3 deals visibles sur 12000).
+	if {"Sales Manager", "Sales Master Manager"} & set(roles) and not in_tree:
 		return ""
 
 	owner_field = _OWNER_FIELD[doctype]
@@ -36,8 +39,13 @@ def permission_query_conditions(user: str | None, doctype: str):
 	Todo = frappe.qb.DocType("ToDo").as_("_todo")
 
 	if in_tree:
-		# Owner is the user themselves or any member of their subtree
-		q1 = (DT[owner_field] == user) | DT[owner_field].isin(team_members_query(user))
+		# Owner is the user themselves or any member of their subtree.
+		# GATE-CRM-ORG-HIERARCHY-FIX : idem, `owner` en secours.
+		q1 = (
+			(DT[owner_field] == user)
+			| (DT["owner"] == user)
+			| DT[owner_field].isin(team_members_query(user))
+		)
 		# Assigned to the user or any member of their subtree by ToDo
 		q2 = DT.name.isin(
 			frappe.qb.from_(Todo)
@@ -50,8 +58,11 @@ def permission_query_conditions(user: str | None, doctype: str):
 		)
 		return q1 | q2
 
-	# Sales User default: own records and records directly assigned to them
-	q1 = DT[owner_field] == user
+	# Sales User default: own records and records directly assigned to them.
+	# GATE-CRM-ORG-HIERARCHY-FIX : `owner` en secours. `deal_owner` est vide sur
+	# 61 % des deals (create_deal() ne le pose jamais), donc sans cette branche
+	# l'auteur perd l'acces au deal qu'il vient de creer.
+	q1 = (DT[owner_field] == user) | (DT["owner"] == user)
 	q2 = DT.name.isin(
 		frappe.qb.from_(Todo)
 		.select(Todo.reference_name)
@@ -85,7 +96,8 @@ def _has_permission(doc, ptype, user, doctype: str) -> bool | None:
 		return True
 
 	in_tree = hierarchy_enabled() and _in_hierarchy(user)
-	if "Sales Manager" in roles and not in_tree:
+	# GATE-CRM-ORG-HIERARCHY-FIX : meme traitement que dans les query conditions
+	if {"Sales Manager", "Sales Master Manager"} & set(roles) and not in_tree:
 		return True
 
 	conditions = permission_query_conditions(user, doctype)
