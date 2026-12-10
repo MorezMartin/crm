@@ -207,6 +207,14 @@ def create_lead_from_incoming_email(doc: Communication, method: str | None = Non
 		return
 
 	if doc.reference_doctype and doc.reference_name:
+		# GATE-LEAD-ON-EMAIL-DEAL-OK
+		# Le return sec rendait la creation de Lead IMPOSSIBLE sur le chemin
+		# dominant : `receive._create_reference_document` cree le CRM Deal et
+		# pose la reference AVANT que ce hook ne s'execute. Le Deal restait donc
+		# orphelin de tout Lead (1 094 sur 12 036). On rattache au lieu de
+		# renoncer.
+		if doc.reference_doctype == "CRM Deal" and doc.sent_or_received == "Received":
+			link_lead_to_email_deal(doc)
 		return
 
 	if not doc.email_account:
@@ -367,3 +375,108 @@ def _email_reply(doc: Communication):
 		preview=doc.subject,
 		sender_user=sender_email and frappe.db.get_value("User", {"email": sender_email}),
 	)
+
+
+
+def link_lead_to_email_deal(doc: Communication, method: str | None = None):
+	"""Rattache un CRM Lead — existant ou cree — au Deal issu d'un email.
+
+	Appelee par `create_lead_from_incoming_email` quand la Communication est
+	DEJA rattachee a un CRM Deal cree par `receive._create_reference_document`.
+	Sans cela, le retour immediat laissait le Deal sans Lead.
+
+	Un Lead du meme expediteur est reutilise : pas de doublon, et l'operation
+	est idempotente si le scheduler rejoue le message.
+	"""
+	deal = doc.reference_name
+	if not deal or not frappe.db.exists("CRM Deal", deal):
+		return
+
+	sender = (doc.sender or "").strip()
+	if not sender or "@" not in sender:
+		return
+
+	# Les expediteurs machine ne sont pas des prospects. Le test amont existe
+	# deja : on le reutilise plutot que d'en reinventer un.
+	if _is_automated_email_sender(sender):
+		return
+
+	lead = frappe.db.get_value("CRM Lead", {"email": sender}, "name")
+	if not lead:
+		lead = _create_lead_for_sender(doc, sender)
+	if not lead:
+		return
+
+	if not frappe.db.get_value("CRM Deal", deal, "lead"):
+		frappe.db.set_value("CRM Deal", deal, "lead", lead, update_modified=False)
+
+	# Chainon Contact <-> Lead : c'est lui qui rend le Lead exploitable depuis
+	# la fiche Deal comme depuis la fiche Contact.
+	contact = frappe.db.get_value("CRM Deal", deal, "contact")
+	if not contact:
+		contact = frappe.db.get_value("Contact", {"email_id": sender}, "name")
+	if contact:
+		_link_contact_to_lead(contact, lead)
+
+
+def _create_lead_for_sender(doc: Communication, sender: str):
+	"""Cree le CRM Lead de l'expediteur, ou renvoie None."""
+	first = ""
+	last = ""
+	sender_full_name = (doc.sender_full_name or "").strip()
+	if sender_full_name:
+		morceaux = sender_full_name.split()
+		first = morceaux[0]
+		last = morceaux[-1] if len(morceaux) > 1 else ""
+	if not first:
+		first = sender.split("@")[0]
+
+	# `status` est obligatoire. Repli sur le premier statut de type Open.
+	status = None
+	if frappe.db.exists("CRM Lead Status", "New"):
+		status = "New"
+	else:
+		status = frappe.db.get_value("CRM Lead Status", {"type": "Open"}, "name")
+	if not status:
+		return None
+
+	try:
+		lead = frappe.new_doc("CRM Lead")
+		lead.first_name = first
+		lead.last_name = last
+		lead.email = sender
+		lead.status = status
+		if frappe.db.exists("CRM Lead Source", "Email"):
+			lead.source = "Email"
+		lead.insert(ignore_permissions=True)
+		# Le Lead nait du Deal : il est deja converti.
+		lead.db_set("converted", 1)
+		return lead.name
+	except Exception:
+		frappe.log_error(
+			frappe.get_traceback(), "link_lead_to_email_deal: %s" % (sender or "?")[:120]
+		)
+		return None
+
+
+def _link_contact_to_lead(contact: str, lead: str):
+	"""Ajoute le Dynamic Link Contact -> CRM Lead s'il n'existe pas deja."""
+	if frappe.db.exists(
+		"Dynamic Link",
+		{
+			"parenttype": "Contact",
+			"parent": contact,
+			"link_doctype": "CRM Lead",
+			"link_name": lead,
+		},
+	):
+		return
+	try:
+		cdoc = frappe.get_doc("Contact", contact)
+		cdoc.append("links", {"link_doctype": "CRM Lead", "link_name": lead})
+		cdoc.flags.ignore_permissions = True
+		cdoc.save(ignore_permissions=True)
+	except Exception:
+		frappe.log_error(
+			frappe.get_traceback(), "_link_contact_to_lead: %s -> %s" % (contact, lead)
+		)
