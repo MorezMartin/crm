@@ -288,6 +288,10 @@ doc_events = {
 		],
 	},
 	"CRM Deal": {
+		# GATE-CRM-SPAM-CHAIN-OK : un Deal en Junk passe son Lead en Junk,
+		# puis disparait. Le CRM etant un SPA Vue, aucun Client Script n'est
+		# evalue sur cette fiche : la regle doit vivre ici.
+		"after_insert": ["crm.deal_spam.on_deal_after_insert"],
 		# GATE-DEAL-UNLINK-ON-TRASH-OK : couper les liens d'activite avant le
 		# controle de liens. `delete_doc` appelle on_trash (l.176) AVANT
 		# `check_if_doc_is_dynamically_linked` (l.184) : sans cela, les
@@ -295,6 +299,7 @@ doc_events = {
 		# Event (Event Participants) refusent de se supprimer.
 		"on_trash": ["crm.deal_unlink.on_deal_trash"],
 		"on_update": [
+			"crm.deal_spam.on_deal_update",
 			"crm.fcrm.doctype.erpnext_crm_settings.erpnext_crm_settings.create_customer_in_erpnext",
 			"crm.automation.events.on_deal_update",
 			# GATE-CONTACT-CRM-DYNAMIC-LINK-HOOKS : recopier le lien sur le Contact
