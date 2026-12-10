@@ -226,13 +226,25 @@ const unlinkLinkedDoc = (doc) => {
     items: selectedDocs,
     remove_contact: props.doctype == 'Contact',
     delete: doc.delete,
-  }).then(() => {
-    linkedDocsResource.reload()
-    confirmDeleteInfo.value = {
-      show: false,
-      title: '',
-    }
+    // GATE-CRM-BULK-DELETE-FEEDBACK : l'unlink aussi peut echouer
+    // (permission, lien protege). Sans .catch, rien ne le disait.
   })
+    .then(() => {
+      linkedDocsResource.reload()
+      confirmDeleteInfo.value = {
+        show: false,
+        title: '',
+      }
+    })
+    .catch((err) => {
+      let msg = null
+      try {
+        const s = err?._server_messages
+        if (typeof s === 'string' && s) msg = JSON.parse(s)[0]
+        else if (Array.isArray(s) && s.length) msg = s[0]
+      } catch {}
+      toast.error(msg ? __(msg) : __('Failed to unlink linked documents'))
+    })
 }
 
 const confirmDelete = () => {
@@ -282,6 +294,15 @@ const deleteDoc = async () => {
     })
   } catch (err) {
     unmarkDocumentAsDeleted(props.doctype, props.docname)
+    // GATE-CRM-BULK-DELETE-FEEDBACK : sans ce toast le modal reste ouvert
+    // sans rien dire — le refus du serveur ne vivait que dans Error Log.
+    let msg = null
+    try {
+      const s = err?._server_messages
+      if (typeof s === 'string' && s) msg = JSON.parse(s)[0]
+      else if (Array.isArray(s) && s.length) msg = s[0]
+    } catch {}
+    toast.error(msg ? __(msg) : __('Failed to delete {0}', [props.docname]))
     throw err
   }
   expireDeletionMarker(props.doctype, props.docname)
