@@ -1,0 +1,123 @@
+{
+  "chantier": "patches-crm",
+  "base": "v16.5.1 (111a788146d720f54c53ab311ff7b1d3f32844c1, tag amont frappe/crm)",
+  "branche_forge": "forge/patches-crm",
+  "regle": "1 patcher = 1 commit, ordre du Dockerfile principal pour les patchs qui y figurent, puis les patchs crm absents des Dockerfiles dans l'ordre de la liste des candidats du contrat",
+  "retenus": [
+    {
+      "patcher": "quotation_url_encode_fix.py",
+      "verdict": "crm/retenu",
+      "raison": "cible apps/crm/crm/fcrm/doctype/erpnext_crm_settings/erpnext_crm_settings.py (contenu, pas le nom)",
+      "ordre": 1,
+      "marqueur": "GATE-QUOTATION-URL-ENCODE",
+      "note": "no-op sur v16.5.1 (amont a adopte urlencode natif), 1 ligne modifiee, commit conserve pour tracer le patch build"
+    },
+    {
+      "patcher": "quotation_url_order_fix.py",
+      "verdict": "crm/retenu",
+      "raison": "cible apps/crm/crm/fcrm/doctype/erpnext_crm_settings/erpnext_crm_settings.py",
+      "ordre": 2,
+      "marqueur": "GATE-QUOTATION-URL-ORDER"
+    },
+    {
+      "patcher": "contact_crm_dynamic_link_fix.py",
+      "verdict": "crm/retenu",
+      "raison": "cibles apps/crm/crm/api/contact.py + apps/crm/crm/hooks.py (contenu, pas le nom)",
+      "ordre": 3,
+      "marqueurs": ["GATE-CONTACT-CRM-DYNAMIC-LINK", "GATE-CONTACT-CRM-DYNAMIC-LINK-HOOKS"]
+    },
+    {
+      "patcher": "crm_org_hierarchy_fix.py",
+      "verdict": "crm/retenu",
+      "raison": "cible apps/crm/crm/permissions/org_hierarchy.py",
+      "ordre": 4,
+      "marqueur": "GATE-CRM-ORG-HIERARCHY-FIX"
+    },
+    {
+      "patcher": "crm_deal_unlink_fix.py",
+      "verdict": "crm/retenu",
+      "raison": "cibles apps/crm/crm/deal_unlink.py (cree) + apps/crm/crm/hooks.py",
+      "ordre": 5,
+      "marqueur": "GATE-DEAL-UNLINK-ON-TRASH-OK"
+    },
+    {
+      "patcher": "crm_unlink_api_fix.py",
+      "verdict": "crm/retenu",
+      "raison": "cible apps/crm/crm/api/doc.py",
+      "ordre": 6,
+      "marqueur": "GATE-CRM-UNLINK-OK"
+    },
+    {
+      "patcher": "crm_bulk_delete_feedback_fix.py",
+      "verdict": "crm/retenu",
+      "raison": "cibles apps/crm/crm/api/doc.py + 2 composants frontend Vue sous apps/crm/frontend/src/components/",
+      "ordre": 7,
+      "marqueur": "GATE-CRM-BULK-DELETE-FEEDBACK"
+    },
+    {
+      "patcher": "crm_deal_lead_fix.py",
+      "verdict": "crm/retenu",
+      "raison": "cible apps/crm/crm/fcrm/doctype/crm_deal/crm_deal.py ; absent des Dockerfiles, importe apres les patchs du Dockerfile",
+      "ordre": 8,
+      "marqueur": "GATE-LEAD-ON-DEAL-CREATE-OK"
+    },
+    {
+      "patcher": "crm_lead_email_deal_fix.py",
+      "verdict": "crm/retenu",
+      "raison": "cible apps/crm/crm/utils/__init__.py ; absent des Dockerfiles",
+      "ordre": 9,
+      "marqueur": "GATE-LEAD-ON-EMAIL-DEAL-OK"
+    },
+    {
+      "patcher": "crm_spam_chain_fix.py",
+      "verdict": "crm/retenu",
+      "raison": "cibles apps/crm/crm/deal_spam.py (cree) + apps/crm/crm/hooks.py ; absent des Dockerfiles",
+      "ordre": 10,
+      "marqueur": "GATE-CRM-SPAM-CHAIN-OK"
+    }
+  ],
+  "hors_perimetre": [
+    {"patcher": "account_menu_dropdown_fix.py", "raison": "cibles apps/frappe"},
+    {"patcher": "calendar_like_fix.py", "raison": "cible erpnext (sales_order.py passe en argv)"},
+    {"patcher": "cart_delivery_label_fix.py", "raison": "cible apps/frappe (scss website)"},
+    {"patcher": "checkout_address_return_fix.py", "raison": "cibles apps/frappe + apps/webshop"},
+    {"patcher": "checkout_billing_address_fix.py", "raison": "cible apps/webshop"},
+    {"patcher": "einvoicing_failed_flow.py", "raison": "cible erpnext (hors apps/crm)"},
+    {"patcher": "facturx.py", "raison": "hors apps/crm"},
+    {"patcher": "gevent_patch.py", "raison": "hors apps/crm"},
+    {"patcher": "guest_cookie_fix.py", "raison": "cible apps/frappe"},
+    {"patcher": "item_tax_map_v15_fix.py", "raison": "cible apps/erpnext"},
+    {"patcher": "link_title_fallback_fix.py", "raison": "cible apps/frappe"},
+    {"patcher": "mail_locale_fix.py", "raison": "cible mail (stalwart), hors apps/crm"},
+    {"patcher": "open_count_perm_fix.py", "raison": "cible apps/frappe"},
+    {"patcher": "party_name_not_wiped_fix.py", "raison": "cibles apps/erpnext"},
+    {"patcher": "party_name_query_reset_fix.py", "raison": "cible apps/erpnext"},
+    {"patcher": "payment_request_email_portal_fix.py", "raison": "cible apps/erpnext"},
+    {"patcher": "payment_request_portal_fix.py", "raison": "cible apps/erpnext"},
+    {"patcher": "payment_request_subs_portal_fix.py", "raison": "cible apps/erpnext"},
+    {"patcher": "payment_terms_cf_france_fix.py", "raison": "cibles apps/erpnext"},
+    {"patcher": "payment_terms_delivery_fix.py", "raison": "cibles apps/erpnext"},
+    {"patcher": "perm_cond_parens_fix.py", "raison": "cible apps/frappe"},
+    {"patcher": "quotation_party_name_fix.py", "raison": "cible erpnext/frappe client, hors apps/crm"},
+    {"patcher": "sales_order_hr_sort_fix.py", "raison": "cible apps/hrms"},
+    {"patcher": "search_link_perm_fix.py", "raison": "cible apps/frappe"},
+    {"patcher": "session_expired_fix.py", "raison": "cible frappe request.js, hors apps/crm"},
+    {"patcher": "shipping_address_free_fix.py", "raison": "cibles apps/erpnext"},
+    {"patcher": "so_timesheet_sort_fix.py", "raison": "cible apps/erpnext"},
+    {"patcher": "stripe_checkout_swap_fix.py", "raison": "cible apps/payments"},
+    {"patcher": "suite_cloud_mail_stubs.py", "raison": "hors apps/crm"},
+    {"patcher": "suite_homepage_fix.py", "raison": "cibles suite/frappe, hors apps/crm"},
+    {"patcher": "suite_mail_reverse_stubs.py", "raison": "hors apps/crm"},
+    {"patcher": "suite_mail_stubs.py", "raison": "hors apps/crm"},
+    {"patcher": "suite_website_user_guard_fix.py", "raison": "cibles apps/frappe + apps/suite"},
+    {"patcher": "timesheet_location_fix.py", "raison": "cibles apps/erpnext"},
+    {"patcher": "uom_star_fix.py", "raison": "cible apps/erpnext"},
+    {"patcher": "webshop_delivery_date_fix.py", "raison": "cibles apps/webshop"},
+    {"patcher": "webshop_place_order_fix.py", "raison": "cible apps/webshop"},
+    {"patcher": "website_party_relink_fix.py", "raison": "cible apps/erpnext"},
+    {"patcher": "check_assets.py", "raison": "outil de gate, pas un patch"},
+    {"patcher": "purge_asset_cache.py", "raison": "outil de maintenance, pas un patch"},
+    {"patcher": "superpdp_provider.py", "raison": "hors apps/crm"},
+    {"patcher": "test_account_menu_dropdown_fix.py", "raison": "test, cible apps/frappe"}
+  ]
+}
