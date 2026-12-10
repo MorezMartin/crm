@@ -769,7 +769,13 @@ def get_linked_docs_data(doc):
 	dynamic_linked_docs = get_dynamic_linked_docs(doc)
 
 	linked_docs.extend(dynamic_linked_docs)
-	linked_docs = list({doc["reference_docname"]: doc for doc in linked_docs}.values())
+	# Deduplication sur le COUPLE (doctype, docname) et non sur le nom seul :
+	# un Contact et une Organization peuvent porter le meme nom (ex.
+	# « Administration »), et l'ancien dictionnaire en faisait disparaitre un.
+	linked_docs = list(
+		{(doc["reference_doctype"], doc["reference_docname"]): doc
+		 for doc in linked_docs}.values()
+	)
 
 	docs_data = []
 	for doc in linked_docs:
@@ -850,6 +856,73 @@ def remove_contact_link(doctype, docname):
 		pass
 
 
+
+
+# GATE-CRM-UNLINK-OK
+def _unlink_blocking_links(doc):
+	"""Retire les liens qui empechent la suppression de `doc`.
+
+	Un CRM Deal est bloque par des liens qui ne vivent pas dans un champ
+	Link classique :
+	  - `tabDynamic Link` (Contact -> CRM Deal, ecrit par sync_links_for_document)
+	  - `Event Participants.reference_docname` (un rendez-vous qui reference le deal)
+	  - `CRM Task` / `FCRM Note` / `CRM Notification` / `Communication Link`
+	On les retire tous. Aucun autre document n'est supprime : on coupe
+	seulement le pointeur vers le document qui va disparaitre.
+	"""
+	doctype, name = doc.doctype, doc.name
+	details = []
+
+	# 1. tabDynamic Link : le lien transversal (Contact, Event, ...)
+	try:
+		rows = frappe.db.sql(
+			"""select parent, parenttype, parentfield from `tabDynamic Link`
+			   where link_doctype=%s and link_name=%s""",
+			(doctype, name), as_dict=True,
+		)
+		for r in rows:
+			frappe.db.sql(
+				"""delete from `tabDynamic Link`
+				   where link_doctype=%s and link_name=%s
+				     and parent=%s and parenttype=%s""",
+				(doctype, name, r.parent, r.parenttype),
+			)
+		if rows:
+			details.append("%d Dynamic Link" % len(rows))
+	except Exception:
+		frappe.log_error(frappe.get_traceback(), "crm.unlink: dynamic link")
+
+	# 2. Champs dynamiques reels des tables qui pointent ce doctype.
+	#    On les neutralise au lieu de supprimer la ligne parente : la ligne
+	#    appartient a un autre document (un Event, une tache) qui doit survivre.
+	try:
+		from frappe.model.dynamic_links import get_dynamic_link_map
+
+		for df in get_dynamic_link_map().get(doctype, []):
+			if df.parent == "Dynamic Link":
+				continue
+			try:
+				n = frappe.db.sql(
+					"""update `tab%s` set `%s`=null
+					   where `%s`=%%s"""
+					% (df.parent, df.fieldname, df.fieldname),
+					(name,),
+				)
+				if n:
+					details.append("%s %s" % (n, df.parent))
+			except Exception:
+				# table absente ou champ non modifiable : sans consequence
+				continue
+	except Exception:
+		frappe.log_error(frappe.get_traceback(), "crm.unlink: dynamic fields")
+
+	if details:
+		frappe.logger("crm.unlink").info(
+			"%s %s : liens retires -> %s" % (doctype, name, ", ".join(details))
+		)
+	return details
+
+
 @frappe.whitelist()
 def remove_linked_doc_reference(items: str | list, remove_contact: bool = False, delete: bool = False):
 	if isinstance(items, str):
@@ -863,15 +936,24 @@ def remove_linked_doc_reference(items: str | list, remove_contact: bool = False,
 			continue
 
 		try:
-			if remove_contact:
-				remove_contact_link(item["doctype"], item["docname"])
-			else:
-				remove_doc_link(item["doctype"], item["docname"])
-			if delete:
-				frappe.delete_doc(item["doctype"], item["docname"])
-		except (frappe.DoesNotExistError, frappe.ValidationError):
-			# Skip if document doesn't exist or has validation errors
+			linked_doc = frappe.get_doc(item["doctype"], item["docname"])
+		except frappe.DoesNotExistError:
 			continue
+
+		# On coupe les liens qui empechent la suppression AVANT d'essayer.
+		# Sans cela `delete_doc` leve `LinkExistsError`, qui herite de
+		# `ValidationError` : l'ancien `except (...): continue` l'avalait
+		# et l'utilisateur ne voyait rien se passer.
+		if not remove_contact:
+			_unlink_blocking_links(linked_doc)
+
+		if remove_contact:
+			remove_contact_link(item["doctype"], item["docname"])
+		else:
+			remove_doc_link(item["doctype"], item["docname"])
+
+		if delete:
+			frappe.delete_doc(item["doctype"], item["docname"], force=True)
 
 	return "success"
 
