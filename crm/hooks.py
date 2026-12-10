@@ -288,6 +288,12 @@ doc_events = {
 		],
 	},
 	"CRM Deal": {
+		# GATE-DEAL-UNLINK-ON-TRASH-OK : couper les liens d'activite avant le
+		# controle de liens. `delete_doc` appelle on_trash (l.176) AVANT
+		# `check_if_doc_is_dynamically_linked` (l.184) : sans cela, les
+		# 11 970 deals references par un Contact (tabDynamic Link) ou un
+		# Event (Event Participants) refusent de se supprimer.
+		"on_trash": ["crm.deal_unlink.on_deal_trash"],
 		"on_update": [
 			"crm.fcrm.doctype.erpnext_crm_settings.erpnext_crm_settings.create_customer_in_erpnext",
 			"crm.automation.events.on_deal_update",
