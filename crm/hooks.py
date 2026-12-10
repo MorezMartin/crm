@@ -291,6 +291,8 @@ doc_events = {
 		"on_update": [
 			"crm.fcrm.doctype.erpnext_crm_settings.erpnext_crm_settings.create_customer_in_erpnext",
 			"crm.automation.events.on_deal_update",
+			# GATE-CONTACT-CRM-DYNAMIC-LINK-HOOKS : recopier le lien sur le Contact
+			"crm.api.contact.sync_links_for_document",
 		],
 	},
 	"CRM Lead": {
