@@ -510,5 +510,145 @@ def create_deal(doc: dict):
 
 	deal.update(doc)
 
+	# GATE-LEAD-ON-DEAL-CREATE-OK
+	# Un Deal cree hors conversion (interface / API) n'avait AUCUN lead :
+	# cette fonction fabriquait un Contact et une Organisation, puis inserait
+	# le deal sans jamais renseigner `lead`. La chaine Lead <-> Deal <-> Contact
+	# etait donc rompue a la source. On la reconstitue ici.
+	# Un `lead` deja fourni et existant est respecte ; un lien mort est ignore.
+	lead = doc.get("lead")
+	if lead and not frappe.db.exists("CRM Lead", lead):
+		lead = None
+	if not lead:
+		lead = create_lead_for_deal(doc, contact, organization)
+	if lead:
+		deal.lead = lead
+
 	deal.insert(ignore_permissions=True)
 	return deal.name
+
+
+def find_lead_by_email(email: str):
+	"""Lead existant pour cet email, ou None.
+
+	Les donnees importees contiennent des emails avec des espaces ou des
+	tabululations parasites ('\tg.desages@gd-fp.com'). Une comparaison exacte
+	raterait ces enregistrements et fabriquerait un doublon : on compare donc
+	sur la valeur nettoyee des deux cotes.
+	"""
+	if not email:
+		return None
+	# Recherche exacte d'abord (rapide, indexee), mais TOUJOURS triee : plusieurs
+	# leads partagent un meme email (515 cas dans le fichier), et un get_value
+	# sans tri renvoie un resultat non deterministe -> un lead different d'un
+	# appel a l'autre.
+	exacts = frappe.get_all(
+		"CRM Lead", filters={"email": email}, order_by="creation asc, name asc",
+		limit=1, pluck="name",
+	)
+	if exacts:
+		return exacts[0]
+	# Repli : les donnees importees contiennent des emails avec espaces ou
+	# tabulations parasites ('\\tg.desages@gd-fp.com'). On compare donc sur la
+	# valeur nettoyee des deux cotes, toujours en prenant le plus ancien.
+	rows = frappe.db.sql(
+		"""select name from `tabCRM Lead`
+		   where trim(replace(replace(email, char(9), ''), ' ', '')) = %s
+		   order by creation, name
+		   limit 1""",
+		(email.replace("\t", "").replace(" ", ""),),
+	)
+	return rows[0][0] if rows else None
+
+
+def create_lead_for_deal(doc: dict, contact: str | None, organization: str | None):
+	"""Cree — ou reutilise — le CRM Lead d'un Deal cree hors conversion.
+
+	Renvoie le nom du Lead, ou None si aucun nom exploitable n'est disponible.
+	Ne leve jamais : un echec ici ne doit pas empecher la creation du Deal.
+	"""
+	email = (doc.get("email") or "").strip()
+
+	# Reutilisation : un Lead du meme email suffit, on n'en fabrique pas un
+	# doublon. C'est aussi ce qui rend le patch idempotent sur un rejeu.
+	if email:
+		existant = find_lead_by_email(email)
+		if existant:
+			return existant
+
+	first = (doc.get("first_name") or "").strip()
+	last = (doc.get("last_name") or "").strip()
+
+	if not first and not last and contact:
+		c = frappe.db.get_value("Contact", contact, ["first_name", "last_name"], as_dict=True)
+		if c:
+			first = (c.first_name or "").strip()
+			last = (c.last_name or "").strip()
+
+	if not first and not last:
+		if email:
+			first = email.split("@")[0]
+		elif doc.get("organization_name"):
+			first = (doc.get("organization_name") or "").strip()
+
+	if not first and not last:
+		return None
+
+	# `status` est obligatoire : on prend « New » s'il existe, sinon le premier
+	# statut de type Open. Si la table est vide on renonce plutot que de lever.
+	status = None
+	if frappe.db.exists("CRM Lead Status", "New"):
+		status = "New"
+	else:
+		status = frappe.db.get_value("CRM Lead Status", {"type": "Open"}, "name")
+	if not status:
+		return None
+
+	try:
+		lead = frappe.new_doc("CRM Lead")
+		lead.first_name = first
+		lead.last_name = last
+		lead.email = email or None
+		lead.mobile_no = (doc.get("mobile_no") or None)
+		lead.organization = doc.get("organization_name") or None
+		lead.job_title = doc.get("job_title") or None
+		lead.territory = doc.get("territory") or None
+		lead.status = status
+		if frappe.db.exists("CRM Lead Source", "Email"):
+			lead.source = "Email"
+		lead.insert(ignore_permissions=True)
+
+		# Le Lead est ne du Deal : il est deja converti.
+		lead.db_set("converted", 1)
+
+		# Chaine complete : le Contact est rattache au Lead.
+		if contact:
+			sync_lead_contact_link(contact, lead.name)
+
+		return lead.name
+	except Exception:
+		frappe.log_error(
+			frappe.get_traceback(),
+			"create_lead_for_deal: %s" % (email or doc.get("organization_name") or "?"),
+		)
+		return None
+
+
+def sync_lead_contact_link(contact: str, lead: str):
+	"""Ajoute le lien dynamique Contact -> CRM Lead s'il n'existe pas deja."""
+	if frappe.db.exists(
+		"Dynamic Link",
+		{"parenttype": "Contact", "parent": contact,
+		 "link_doctype": "CRM Lead", "link_name": lead},
+	):
+		return
+	try:
+		c = frappe.get_doc("Contact", contact)
+		c.append("links", {"link_doctype": "CRM Lead", "link_name": lead})
+		c.flags.ignore_permissions = True
+		c.save(ignore_permissions=True)
+	except Exception:
+		frappe.log_error(
+			frappe.get_traceback(),
+			"sync_lead_contact_link: %s -> %s" % (contact, lead),
+		)
